@@ -16,9 +16,15 @@ jobs:
 
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ ubuntu-latest, macos-latest, windows-latest ]
         sdk: [ stable, beta ]
+        include:
+          - os: ubuntu-latest
+            sdk: '2.17.0'
+          - os: windows-latest
+            sdk: '2.17.0'
 
     steps:
       - uses: actions/checkout@v2
@@ -27,7 +33,7 @@ jobs:
       # You can specify other versions if desired, see documentation here:
       # https://github.com/dart-lang/setup-dart/blob/main/README.md
       # - uses: dart-lang/setup-dart@v1
-      - uses: dart-lang/setup-dart@v1.3
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
         with:
           sdk: ${{ matrix.sdk }}
 
