@@ -131,7 +131,7 @@ void _testHttpServerRequestBody() {
       if (shouldFail) {
         expect(response.statusCode, equals(HttpStatus.badRequest));
       }
-      return response.drain();
+      return await response.drain();
     } catch (_) {
       if (!shouldFail) rethrow;
     } finally {

@@ -49,28 +49,16 @@ TypeHandler get fileTypeHandler =>
         }
       }
 
-      if (ifModifiedSince != null) {
-        try {
-          final modifiedSince = HttpDate.parse(ifModifiedSince);
-          if (!lastModified.isAfter(modifiedSince)) {
-            res.statusCode = HttpStatus.notModified;
-            return res.close();
-          }
-        } catch (_) {
-          // Invalid date format, ignore the header
-        }
+      final modifiedSince = _parseDateHeader(ifModifiedSince);
+      if (modifiedSince != null && !lastModified.isAfter(modifiedSince)) {
+        res.statusCode = HttpStatus.notModified;
+        return res.close();
       }
 
-      if (ifUnmodifiedSince != null) {
-        try {
-          final unmodifiedSince = HttpDate.parse(ifUnmodifiedSince);
-          if (lastModified.isAfter(unmodifiedSince)) {
-            res.statusCode = HttpStatus.preconditionFailed;
-            return res.close();
-          }
-        } catch (_) {
-          // Invalid date format, ignore the header
-        }
+      final unmodifiedSince = _parseDateHeader(ifUnmodifiedSince);
+      if (unmodifiedSince != null && lastModified.isAfter(unmodifiedSince)) {
+        res.statusCode = HttpStatus.preconditionFailed;
+        return res.close();
       }
 
       final rangeHeader = req.headers.value('range');
@@ -182,6 +170,16 @@ TypeHandler get fileTypeHandler =>
         return res.close();
       }
     });
+
+DateTime? _parseDateHeader(String? value) {
+  if (value == null) return null;
+  try {
+    return HttpDate.parse(value);
+  } catch (_) {
+    // Ignore invalid date headers rather than failing the download.
+    return null;
+  }
+}
 
 class _Range {
   final int start;

@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:queue/queue.dart';
 
 import 'alfred_exception.dart';
-import 'extensions/request_helpers.dart';
 import 'http_route.dart';
 import 'plugins/store_plugin.dart';
 import 'route_matcher.dart';
@@ -170,7 +169,9 @@ class Alfred with Router {
       fileTypeHandler,
       directoryTypeHandler,
       websocketTypeHandler,
-      serializableTypeHandler
+      serializableTypeHandler,
+      futureVoidTypeHandler,
+      httpResponseTypeHandler,
     ]);
   }
 
@@ -358,6 +359,7 @@ class Alfred with Router {
             }
           }
           await request.response.close();
+          await _callOnDoneListeners(request);
         }
       }
     } on AlfredException catch (e) {
@@ -389,16 +391,29 @@ class Alfred with Router {
           await _handleResponse(result, request);
         }
         await request.response.close();
+        await _callOnDoneListeners(request);
       } else {
         //Otherwise fall back to a generic 500 error
         try {
+          // Log the route that caused the error
+          final String method = request.method;
+          final String path = request.uri.path;
+          final String queryString =
+              request.uri.query.isNotEmpty ? '?${request.uri.query}' : '';
+          final String fullPath = '$path$queryString';
+
+          logWriter(() => 'Internal server error (500) on $method $fullPath',
+              LogType.error);
+          logWriter(() => 'Exception details: $e', LogType.error);
           request.response.statusCode = 500;
           request.response.write(e);
           await request.response.close();
+          await _callOnDoneListeners(request);
         } catch (e, s) {
           logWriter(() => e, LogType.error);
           logWriter(() => s, LogType.error);
           await request.response.close();
+          await _callOnDoneListeners(request);
         }
       }
     }
@@ -414,11 +429,25 @@ class Alfred with Router {
         await _handleResponse(result, request);
       }
       await request.response.close();
+      await _callOnDoneListeners(request);
     } else {
       // Otherwise throw a generic 404;
       request.response.statusCode = 404;
       request.response.write('404 not found');
       await request.response.close();
+      await _callOnDoneListeners(request);
+    }
+  }
+
+  /// Helper method to call all onDone listeners
+  Future<void> _callOnDoneListeners(HttpRequest request) async {
+    for (var listener in _onDoneListeners) {
+      try {
+        listener(request, request.response);
+      } catch (e, s) {
+        logWriter(() => 'Error in onDone listener: $e', LogType.error);
+        logWriter(() => s, LogType.error);
+      }
     }
   }
 
@@ -533,7 +562,7 @@ class NoTypeHandlerError extends Error {
 
   @override
   String toString() =>
-      'No type handler found for ${object.runtimeType} / ${object.toString()} \nRoute: ${request.route}\nIf the app is running in production mode, the type name may be minified. Run it in debug mode to resolve';
+      'No type handler found for ${object.runtimeType} / ${object.toString()} \nRoute: ${request.uri} method: ${request.method}\nIf the app is running in production mode, the type name may be minified. Run it in debug mode to resolve. Further information about custom type handlers can be found in the documentation.';
 }
 
 /// Error used by middleware, utils or type handler to elevate
