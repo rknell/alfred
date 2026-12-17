@@ -14,6 +14,7 @@ void main() {
   late Alfred app;
   late int port;
   var directoryRequests = 0;
+  var lastRawResponse = '';
 
   Uri uri(String path) => Uri.http('127.0.0.1:$port', path);
   File file(String name) => File(p.join(public.path, name));
@@ -43,6 +44,7 @@ void main() {
           'Content-Length: ${utf8.encode(body).length}\r\n\r\n$body');
       await socket.flush();
       final response = await utf8.decoder.bind(socket).join();
+      lastRawResponse = response;
       return int.parse(response.split('\r\n').first.split(' ')[1]);
     } finally {
       socket.destroy();
@@ -234,6 +236,66 @@ void main() {
         // rejects the request or the normalized path misses this mount.
         expect(await rawRequest(method, '/$mount/$parent/sentinel.txt'),
             anyOf(HttpStatus.forbidden, HttpStatus.notFound));
+        expect(snapshot(), before);
+      });
+    }
+  }
+
+  // Model the reported sibling-prefix boundary case entirely inside the
+  // temporary fixture. The outside sentinel must never be served or changed.
+  for (final siblingName in ['public-neighbour', 'public_backup']) {
+    for (final encoded in ['%2e%2e%2f', '%2E%2E%2F']) {
+      for (final method in ['GET', 'HEAD', 'DELETE']) {
+        test(
+            '$method blocks reported sibling-prefix path ($siblingName, $encoded)',
+            () async {
+          final sibling = Directory(p.join(fixture.path, siblingName))
+            ..createSync();
+          File(p.join(sibling.path, 'fixture.txt'))
+              .writeAsStringSync('outside-private-sentinel');
+          final before = snapshot();
+          final count = directoryRequests;
+          final mount = method == 'DELETE' ? 'uploads' : 'assets';
+          expect(
+              await rawRequest(
+                  method, '/$mount/$encoded$siblingName%2Ffixture.txt'),
+              HttpStatus.forbidden);
+          expect(directoryRequests, count + 1,
+              reason: 'The encoded request must reach the patched handler');
+          expect(lastRawResponse, isNot(contains('outside-private-sentinel')));
+          expect(snapshot(), before);
+        });
+      }
+    }
+    for (final method in ['POST', 'PUT']) {
+      test('$method blocks sibling-prefix upload filenames ($siblingName)',
+          () async {
+        final sibling = Directory(p.join(fixture.path, siblingName))
+          ..createSync();
+        File(p.join(sibling.path, 'fixture.txt'))
+            .writeAsStringSync('outside-private-sentinel');
+        final before = snapshot();
+        for (final name in ['fixture.txt', 'not-created.txt']) {
+          final count = directoryRequests;
+          expect(
+              (await upload('/uploads', '../$siblingName/$name',
+                      method: method))
+                  .statusCode,
+              HttpStatus.forbidden);
+          expect(directoryRequests, count + 1);
+          expect(snapshot(), before);
+        }
+      });
+      test('$method blocks sibling-prefix upload directories ($siblingName)',
+          () async {
+        Directory(p.join(fixture.path, siblingName)).createSync();
+        final before = snapshot();
+        final count = directoryRequests;
+        expect(
+            await rawRequest(
+                method, '/uploads/%2e%2e%2f$siblingName%2fnot-created'),
+            HttpStatus.forbidden);
+        expect(directoryRequests, count + 1);
         expect(snapshot(), before);
       });
     }
