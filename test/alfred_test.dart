@@ -853,8 +853,16 @@ void main() {
   test('it should log out request information', () async {
     app.get('/resource', (req, res) => 'response', middleware: [cors()]);
     var logs = <String>[];
-    app.logWriter = (msgFn, type) => logs.add('$type ${msgFn()}');
+    final responseLogged = Completer<void>();
+    app.logWriter = (msgFn, type) {
+      final message = msgFn().toString();
+      logs.add('$type $message');
+      if (message == 'Response sent to client' && !responseLogged.isCompleted) {
+        responseLogged.complete();
+      }
+    };
     await http.get(Uri.parse('http://localhost:$port/resource'));
+    await responseLogged.future.timeout(const Duration(seconds: 5));
 
     bool inLog(String part) =>
         logs.isNotEmpty && logs.where((log) => log.contains(part)).isNotEmpty;

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:alfred/alfred.dart';
 import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
@@ -32,15 +33,24 @@ void main() {
 
   test('it handles an on done listener and cleans up the store', () async {
     var hitCount = 0;
+    var responseLogged = Completer<void>();
+    app.logWriter = (msgFn, type) {
+      if (msgFn() == 'Response sent to client' && !responseLogged.isCompleted) {
+        responseLogged.complete();
+      }
+    };
     final listener = app.registerOnDoneListener((req, res) {
       hitCount++;
     });
 
     app.get('/test', (req, res) => 'done');
     await http.get(Uri.parse('http://localhost:$port/test'));
+    await responseLogged.future.timeout(const Duration(seconds: 5));
     expect(hitCount, 1);
     app.removeOnDoneListener(listener);
+    responseLogged = Completer<void>();
     await http.get(Uri.parse('http://localhost:$port/test'));
+    await responseLogged.future.timeout(const Duration(seconds: 5));
     expect(hitCount, 1);
     expect(_outstandingRequests.isEmpty, true);
   });
